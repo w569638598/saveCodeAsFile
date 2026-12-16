@@ -34,6 +34,109 @@
         font: inherit;
       }
 
+      body.locked .page {
+        display: none;
+      }
+
+      .auth {
+        position: fixed;
+        z-index: 20;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background:
+          radial-gradient(circle at 20% 20%, rgba(37, 99, 235, 0.18), transparent 32%),
+          radial-gradient(circle at 80% 80%, rgba(37, 99, 235, 0.12), transparent 30%),
+          var(--bg);
+      }
+
+      .auth-card {
+        width: min(420px, 100%);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 36px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+      }
+
+      .auth-card h2 {
+        margin: 0;
+        font-size: 28px;
+        letter-spacing: -0.03em;
+      }
+
+      .auth-card p {
+        margin: 10px 0 24px;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+
+      .password-field {
+        position: relative;
+      }
+
+      .password-field input {
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 13px 48px 13px 14px;
+        outline: none;
+        font: inherit;
+      }
+
+      .password-field input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+      }
+
+      .password-toggle {
+        position: absolute;
+        top: 50%;
+        right: 8px;
+        display: grid;
+        width: 34px;
+        height: 34px;
+        place-items: center;
+        border: 0;
+        border-radius: 8px;
+        padding: 0;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+        transform: translateY(-50%);
+      }
+
+      .password-toggle:hover {
+        background: rgba(37, 99, 235, 0.08);
+        color: var(--accent);
+      }
+
+      .password-toggle svg {
+        width: 20px;
+        height: 20px;
+      }
+
+      .auth-card button {
+        width: 100%;
+        margin-top: 14px;
+        border: 0;
+        border-radius: 12px;
+        padding: 13px 16px;
+        background: var(--accent);
+        color: #fff;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .auth-error {
+        min-height: 20px;
+        margin-top: 12px;
+        color: #dc2626;
+        font-size: 13px;
+      }
+
       .page {
         width: min(1440px, calc(100% - 48px));
         margin: 0 auto;
@@ -338,7 +441,39 @@
       }
     </style>
   </head>
-  <body>
+  <body class="locked">
+    <div class="auth" id="auth">
+      <form class="auth-card" id="auth-form">
+        <h2>照片墙已加密</h2>
+        <p>请输入访问密码后继续。</p>
+        <div class="password-field">
+          <input
+            id="access-password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="请输入密码"
+            aria-label="访问密码"
+            required
+          />
+          <button
+            class="password-toggle"
+            id="password-toggle"
+            type="button"
+            aria-label="显示密码"
+            aria-pressed="false"
+            title="显示密码"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
+        <button type="submit">进入照片墙</button>
+        <div class="auth-error" id="auth-error" role="alert"></div>
+      </form>
+    </div>
+
     <main class="page">
       <header class="header">
         <div>
@@ -372,6 +507,10 @@
       const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "avif"];
       const VIDEO_EXTENSIONS = ["mp4", "mov", "webm", "m4v"];
       const API_URL = `https://api.github.com/repos/${OWNER}/${REPO}/contents/docs/img?ref=${BRANCH}`;
+      const PASSWORD_KEY = [30, 210, 122, 208, 214, 0, 103, 123, 22, 94, 49, 84, 149, 43, 79, 14];
+      const PASSWORD_ORDER = [4, 9, 0, 10, 1, 5, 7, 3, 8, 11, 6, 2];
+      const PASSWORD_DATA = "4GpBCYMxSOQubFIL";
+      const AUTH_SESSION_KEY = "photo-wall-unlocked";
 
       const grid = document.getElementById("grid");
       const count = document.getElementById("count");
@@ -381,9 +520,60 @@
       const lightbox = document.getElementById("lightbox");
       const mediaContainer = document.getElementById("media-container");
       const caption = document.getElementById("caption");
+      const auth = document.getElementById("auth");
+      const authForm = document.getElementById("auth-form");
+      const accessPassword = document.getElementById("access-password");
+      const passwordToggle = document.getElementById("password-toggle");
+      const authError = document.getElementById("auth-error");
+
+      passwordToggle.addEventListener("click", () => {
+        const shouldShow = accessPassword.type === "password";
+        accessPassword.type = shouldShow ? "text" : "password";
+        passwordToggle.setAttribute("aria-pressed", String(shouldShow));
+        passwordToggle.setAttribute("aria-label", shouldShow ? "隐藏密码" : "显示密码");
+        passwordToggle.title = shouldShow ? "隐藏密码" : "显示密码";
+        accessPassword.focus();
+      });
 
       let mediaItems = [];
       let currentIndex = 0;
+
+      function decodePassword() {
+        const encoded = atob(PASSWORD_DATA);
+        const shuffledBytes = Array.from(encoded, (char) => char.charCodeAt(0));
+        const restoredBytes = new Array(PASSWORD_ORDER.length);
+
+        PASSWORD_ORDER.forEach((originalIndex, shuffledIndex) => {
+          restoredBytes[originalIndex] = shuffledBytes[shuffledIndex];
+        });
+
+        return restoredBytes
+          .map((value, index) => String.fromCharCode(value ^ PASSWORD_KEY[index % PASSWORD_KEY.length]))
+          .join("");
+      }
+
+      function unlockPhotoWall() {
+        document.body.classList.remove("locked");
+        auth.style.display = "none";
+        accessPassword.value = "";
+        authError.textContent = "";
+        loadMedia();
+      }
+
+      authForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const expected = decodePassword();
+
+        if (accessPassword.value === expected) {
+          sessionStorage.setItem(AUTH_SESSION_KEY, "1");
+          unlockPhotoWall();
+          return;
+        }
+
+        authError.textContent = "密码错误，请重试。";
+        accessPassword.value = "";
+        accessPassword.focus();
+      });
 
       function extensionOf(name) {
         return name.split(".").pop().toLowerCase();
@@ -548,7 +738,11 @@
         if (event.key === "ArrowRight") moveLightbox(1);
       });
 
-      loadMedia();
+      if (sessionStorage.getItem(AUTH_SESSION_KEY) === "1") {
+        unlockPhotoWall();
+      } else {
+        accessPassword.focus();
+      }
     </script>
   </body>
 </html>
