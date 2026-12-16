@@ -333,6 +333,7 @@
 
       .lightbox.open {
         display: flex;
+        touch-action: none;
       }
 
       #media-container {
@@ -714,17 +715,6 @@
         media.draggable = false;
         media.classList.add("zoomable");
 
-        media.addEventListener(
-          "wheel",
-          (event) => {
-            event.preventDefault();
-            const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-            const sensitivity = event.ctrlKey ? 0.01 : 0.0015;
-            zoomAt(media, event.clientX, event.clientY, Math.exp(-delta * sensitivity));
-          },
-          { passive: false }
-        );
-
         media.addEventListener("dblclick", (event) => {
           event.preventDefault();
           if (zoomScale > 1) {
@@ -855,6 +845,21 @@
       document.getElementById("close").addEventListener("click", closeLightbox);
       document.getElementById("prev").addEventListener("click", () => moveLightbox(-1));
       document.getElementById("next").addEventListener("click", () => moveLightbox(1));
+
+      lightbox.addEventListener(
+        "wheel",
+        (event) => {
+          const media = mediaContainer.querySelector(".lightbox-media.zoomable");
+          if (!lightbox.classList.contains("open") || !media) return;
+
+          event.preventDefault();
+          event.stopPropagation();
+          const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+          const sensitivity = event.ctrlKey ? 0.01 : 0.0015;
+          zoomAt(media, event.clientX, event.clientY, Math.exp(-delta * sensitivity));
+        },
+        { passive: false, capture: true }
+      );
 
       lightbox.addEventListener("click", (event) => {
         if (event.target === lightbox) closeLightbox();
