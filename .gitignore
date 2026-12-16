@@ -5,3 +5,7 @@ test.js
 node_modules
 src
 public
+
+# 超过 GitHub 100 MB 限制的视频，仅保留在本机
+/docs/img/IMG_8851.MOV
+/docs/img/IMG_8859.MOV
