@@ -326,6 +326,7 @@
         display: none;
         align-items: center;
         justify-content: center;
+        overflow: hidden;
         padding: 56px 72px;
         background: rgba(0, 0, 0, 0.9);
       }
@@ -348,6 +349,23 @@
         border-radius: 10px;
         object-fit: contain;
         box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+      }
+
+      .lightbox-media.zoomable {
+        cursor: zoom-in;
+        touch-action: none;
+        transform-origin: center center;
+        transition: transform 0.12s ease;
+        will-change: transform;
+      }
+
+      .lightbox-media.zoomable.zoomed {
+        cursor: grab;
+      }
+
+      .lightbox-media.zoomable.dragging {
+        cursor: grabbing;
+        transition: none;
       }
 
       .lightbox-caption {
@@ -479,7 +497,7 @@
         <div>
           <p class="eyebrow">Photo Wall</p>
           <h1>手机照片墙</h1>
-          <p class="subtitle">自动读取 docs/img 中的照片和视频，点击即可放大预览。</p>
+          <p class="subtitle">自动读取 docs/img 中的照片和视频，点击放大后可滚轮或双指缩放，双击复位。</p>
         </div>
         <div class="actions">
           <span class="count" id="count">正在读取...</span>
@@ -537,6 +555,17 @@
 
       let mediaItems = [];
       let currentIndex = 0;
+
+      const MIN_ZOOM = 1;
+      const MAX_ZOOM = 6;
+      let zoomScale = 1;
+      let panX = 0;
+      let panY = 0;
+      let dragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let panStartX = 0;
+      let panStartY = 0;
 
       function decodePassword() {
         const encoded = atob(PASSWORD_DATA);
@@ -640,10 +669,108 @@
         grid.appendChild(fragment);
       }
 
+      function resetZoom() {
+        zoomScale = 1;
+        panX = 0;
+        panY = 0;
+      }
+
+      function clampPan(media) {
+        if (zoomScale <= 1) {
+          panX = 0;
+          panY = 0;
+          return;
+        }
+
+        const maxX = Math.max(0, (media.clientWidth * zoomScale - window.innerWidth) / 2);
+        const maxY = Math.max(0, (media.clientHeight * zoomScale - window.innerHeight) / 2);
+        panX = Math.min(maxX, Math.max(-maxX, panX));
+        panY = Math.min(maxY, Math.max(-maxY, panY));
+      }
+
+      function applyZoom(media) {
+        clampPan(media);
+        media.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomScale})`;
+        media.classList.toggle("zoomed", zoomScale > 1);
+      }
+
+      function zoomAt(media, clientX, clientY, factor) {
+        const oldScale = zoomScale;
+        const newScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, oldScale * factor));
+        if (newScale === oldScale) return;
+
+        const pointerX = clientX - window.innerWidth / 2;
+        const pointerY = clientY - window.innerHeight / 2;
+        const imageX = (pointerX - panX) / oldScale;
+        const imageY = (pointerY - panY) / oldScale;
+
+        zoomScale = newScale;
+        panX = pointerX - imageX * newScale;
+        panY = pointerY - imageY * newScale;
+        applyZoom(media);
+      }
+
+      function bindImageZoom(media) {
+        media.draggable = false;
+        media.classList.add("zoomable");
+
+        media.addEventListener(
+          "wheel",
+          (event) => {
+            event.preventDefault();
+            const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+            const sensitivity = event.ctrlKey ? 0.01 : 0.0015;
+            zoomAt(media, event.clientX, event.clientY, Math.exp(-delta * sensitivity));
+          },
+          { passive: false }
+        );
+
+        media.addEventListener("dblclick", (event) => {
+          event.preventDefault();
+          if (zoomScale > 1) {
+            resetZoom();
+            applyZoom(media);
+          } else {
+            zoomAt(media, event.clientX, event.clientY, 2);
+          }
+        });
+
+        media.addEventListener("pointerdown", (event) => {
+          if (zoomScale <= 1 || event.button !== 0) return;
+          dragging = true;
+          dragStartX = event.clientX;
+          dragStartY = event.clientY;
+          panStartX = panX;
+          panStartY = panY;
+          media.classList.add("dragging");
+          media.setPointerCapture(event.pointerId);
+        });
+
+        media.addEventListener("pointermove", (event) => {
+          if (!dragging) return;
+          panX = panStartX + (event.clientX - dragStartX);
+          panY = panStartY + (event.clientY - dragStartY);
+          applyZoom(media);
+        });
+
+        const stopDragging = (event) => {
+          if (!dragging) return;
+          dragging = false;
+          media.classList.remove("dragging");
+          if (media.hasPointerCapture(event.pointerId)) {
+            media.releasePointerCapture(event.pointerId);
+          }
+        };
+
+        media.addEventListener("pointerup", stopDragging);
+        media.addEventListener("pointercancel", stopDragging);
+      }
+
       function openLightbox(index) {
         currentIndex = (index + mediaItems.length) % mediaItems.length;
         const item = mediaItems[currentIndex];
         mediaContainer.replaceChildren();
+        resetZoom();
         caption.textContent = `${item.name} · ${currentIndex + 1}/${mediaItems.length}`;
 
         let media;
@@ -652,6 +779,7 @@
           media.className = "lightbox-media";
           media.src = item.url;
           media.alt = item.name;
+          bindImageZoom(media);
         } else {
           media = document.createElement("video");
           media.className = "lightbox-media";
@@ -669,6 +797,7 @@
       function closeLightbox() {
         lightbox.classList.remove("open");
         mediaContainer.replaceChildren();
+        resetZoom();
         document.body.style.overflow = "";
       }
 
